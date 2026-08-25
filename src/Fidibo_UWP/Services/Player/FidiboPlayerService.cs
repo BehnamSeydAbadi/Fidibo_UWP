@@ -1,0 +1,751 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using Fidibo_UWP.Models.Playback;
+using Fidibo_UWP.Services.Api;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+
+namespace Fidibo_UWP.Services.Player
+{
+    /// <summary>
+    /// Audiobook player: prepare stream via Fidibo APIs, play with MediaPlayer,
+    /// persist listen position, and switch chapters via the stream API.
+    /// </summary>
+    public sealed class FidiboPlayerService : IFidiboPlayerService
+    {
+        private static readonly TimeSpan ProgressSaveInterval = TimeSpan.FromSeconds(10);
+        private static readonly AudiobookPlaylistEpisode[] EmptyChapters = new AudiobookPlaylistEpisode[0];
+
+        private readonly IFidiboApiClient _api;
+        private readonly PlaybackProgressStore _progressStore;
+        private readonly MediaPlayer _mediaPlayer;
+        private readonly object _sync = new object();
+        private readonly Timer _progressTimer;
+
+        private PreparedPlayback _current;
+        private IReadOnlyList<AudiobookPlaylistEpisode> _chapters = EmptyChapters;
+        private TimeSpan? _savedPosition;
+        private bool _applyInitialProgressOnOpen;
+        private bool _disposed;
+
+        public FidiboPlayerService()
+            : this(FidiboApi.Client, new PlaybackProgressStore())
+        {
+        }
+
+        public FidiboPlayerService(IFidiboApiClient api, PlaybackProgressStore progressStore)
+        {
+            if (api == null)
+            {
+                throw new ArgumentNullException(nameof(api));
+            }
+
+            if (progressStore == null)
+            {
+                throw new ArgumentNullException(nameof(progressStore));
+            }
+
+            _api = api;
+            _progressStore = progressStore;
+            _mediaPlayer = new MediaPlayer();
+            _mediaPlayer.AutoPlay = false;
+            _mediaPlayer.MediaFailed += MediaPlayer_MediaFailed;
+            _mediaPlayer.MediaOpened += MediaPlayer_MediaOpened;
+            _mediaPlayer.CurrentStateChanged += MediaPlayer_CurrentStateChanged;
+
+            _progressTimer = new Timer(
+                ProgressTimer_Callback,
+                null,
+                Timeout.Infinite,
+                Timeout.Infinite);
+        }
+
+        public bool IsPlaying
+        {
+            get
+            {
+                return _mediaPlayer.PlaybackSession != null
+                    && _mediaPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+            }
+        }
+
+        public bool IsPaused
+        {
+            get
+            {
+                if (!HasActiveItem || _mediaPlayer.PlaybackSession == null)
+                {
+                    return false;
+                }
+
+                var state = _mediaPlayer.PlaybackSession.PlaybackState;
+                return state == MediaPlaybackState.Paused
+                    || state == MediaPlaybackState.None;
+            }
+        }
+
+        public bool HasActiveItem
+        {
+            get { return _current != null && !string.IsNullOrWhiteSpace(_current.StreamUrl); }
+        }
+
+        public string CurrentContentUuid
+        {
+            get { return _current != null ? _current.ContentUuid : null; }
+        }
+
+        public string CurrentEpisodeUuid
+        {
+            get { return _current != null ? _current.EpisodeUuid : null; }
+        }
+
+        public string CurrentTitle
+        {
+            get { return _current != null ? _current.Title : null; }
+        }
+
+        public string CurrentEpisodeTitle
+        {
+            get { return _current != null ? _current.EpisodeTitle : null; }
+        }
+
+        public string CurrentCoverUrl
+        {
+            get { return _current != null ? _current.CoverUrl : null; }
+        }
+
+        public IReadOnlyList<AudiobookPlaylistEpisode> Chapters
+        {
+            get { return _chapters ?? EmptyChapters; }
+        }
+
+        public event EventHandler PlaybackStateChanged;
+
+        public async Task PlayAudiobookAsync(
+            string contentUuid,
+            string title = null,
+            string coverUrl = null,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            ThrowIfDisposed();
+            EnsureNotEmpty(contentUuid, nameof(contentUuid));
+
+            if (IsSameAudiobookAlreadyLoaded(contentUuid))
+            {
+                Log("Same audiobook already loaded. Resuming without recreating media source.");
+                Resume();
+                return;
+            }
+
+            Log("PlayAudiobook started for contentUuid=" + contentUuid);
+
+            var prepared = await PreparePlaybackAsync(contentUuid, title, coverUrl, cancellationToken)
+                .ConfigureAwait(true);
+
+            StartNativePlayback(prepared);
+        }
+
+        public async Task PlayChapterAsync(
+            string episodeUuid,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            ThrowIfDisposed();
+            EnsureNotEmpty(episodeUuid, nameof(episodeUuid));
+
+            if (!HasActiveItem || string.IsNullOrWhiteSpace(CurrentContentUuid))
+            {
+                throw new FidiboApiException("No audiobook is currently loaded.");
+            }
+
+            if (string.Equals(CurrentEpisodeUuid, episodeUuid, StringComparison.OrdinalIgnoreCase)
+                && _mediaPlayer.Source != null)
+            {
+                Log("Same chapter already loaded. Resuming from current position.");
+                Resume();
+                return;
+            }
+
+            var chapter = FindChapter(episodeUuid);
+            if (chapter == null)
+            {
+                throw new FidiboApiException("Chapter was not found in the current playlist.");
+            }
+
+            Log("Switching chapter to episodeUuid=" + episodeUuid);
+
+            CaptureCurrentPosition();
+            PersistProgress();
+            StopProgressTimer();
+
+            var contentUuid = CurrentContentUuid;
+            var bookTitle = CurrentTitle;
+            var coverUrl = CurrentCoverUrl;
+            var chaptersSnapshot = new List<AudiobookPlaylistEpisode>(Chapters);
+
+            Log("GET stream for chapter content=" + contentUuid + ", episode=" + episodeUuid);
+            var stream = await _api
+                .GetAudiobookStreamAsync(contentUuid, episodeUuid, cancellationToken)
+                .ConfigureAwait(true);
+
+            if (stream == null || string.IsNullOrWhiteSpace(stream.StreamLink))
+            {
+                throw new FidiboApiException("Stream response did not include stream_link.");
+            }
+
+            var prepared = new PreparedPlayback
+            {
+                ContentUuid = contentUuid,
+                EpisodeUuid = episodeUuid,
+                Title = bookTitle,
+                EpisodeTitle = chapter.DisplayTitle,
+                CoverUrl = coverUrl,
+                StreamUrl = stream.StreamLink,
+                Chapters = chaptersSnapshot,
+                InitialProgressSeconds = 0
+            };
+
+            _progressStore.Save(new PlaybackProgressRecord
+            {
+                ContentUuid = contentUuid,
+                EpisodeUuid = episodeUuid,
+                Title = bookTitle,
+                PositionSeconds = 0,
+                UpdatedUtcTicks = DateTime.UtcNow.Ticks
+            });
+
+            StartNativePlayback(prepared);
+        }
+
+        public void Pause()
+        {
+            ThrowIfDisposed();
+
+            if (!HasActiveItem)
+            {
+                Log("Pause ignored: no active item.");
+                return;
+            }
+
+            CaptureCurrentPosition();
+            PersistProgress();
+            StopProgressTimer();
+            Log("Pause at " + FormatPosition(_savedPosition));
+            _mediaPlayer.Pause();
+            RaisePlaybackStateChanged();
+        }
+
+        public void Resume()
+        {
+            ThrowIfDisposed();
+
+            if (!HasActiveItem)
+            {
+                Log("Resume ignored: no active item.");
+                return;
+            }
+
+            RestoreSavedPositionIfNeeded();
+            Log("Resume from " + FormatPosition(_savedPosition));
+            _mediaPlayer.Play();
+            StartProgressTimer();
+            RaisePlaybackStateChanged();
+        }
+
+        public void Stop()
+        {
+            ThrowIfDisposed();
+            Log("Stop (persisting position before clearing media source)");
+
+            CaptureCurrentPosition();
+            PersistProgress();
+            StopProgressTimer();
+
+            _mediaPlayer.Pause();
+            _mediaPlayer.Source = null;
+
+            lock (_sync)
+            {
+                _current = null;
+                _chapters = EmptyChapters;
+                _savedPosition = null;
+                _applyInitialProgressOnOpen = false;
+            }
+
+            RaisePlaybackStateChanged();
+        }
+
+        public void SaveProgress()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            CaptureCurrentPosition();
+            PersistProgress();
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SaveProgress();
+            StopProgressTimer();
+
+            _disposed = true;
+            _mediaPlayer.MediaFailed -= MediaPlayer_MediaFailed;
+            _mediaPlayer.MediaOpened -= MediaPlayer_MediaOpened;
+            _mediaPlayer.CurrentStateChanged -= MediaPlayer_CurrentStateChanged;
+            _mediaPlayer.Source = null;
+            _mediaPlayer.Dispose();
+            _progressTimer.Dispose();
+        }
+
+        private bool IsSameAudiobookAlreadyLoaded(string contentUuid)
+        {
+            return HasActiveItem
+                && string.Equals(CurrentContentUuid, contentUuid, StringComparison.OrdinalIgnoreCase)
+                && _mediaPlayer.Source != null;
+        }
+
+        private async Task<PreparedPlayback> PreparePlaybackAsync(
+            string contentUuid,
+            string title,
+            string coverUrl,
+            CancellationToken cancellationToken)
+        {
+            var localProgress = _progressStore.Load(contentUuid);
+            if (localProgress != null)
+            {
+                Log("Local progress found: episode=" + localProgress.EpisodeUuid
+                    + ", positionSeconds=" + localProgress.PositionSeconds.ToString("0.###"));
+            }
+            else
+            {
+                Log("No local progress found for content " + contentUuid);
+            }
+
+            Log("Step 1/3: GET receive for content " + contentUuid);
+            var receive = await _api
+                .ReceiveContentAsync(contentUuid, false, cancellationToken)
+                .ConfigureAwait(true);
+
+            if (receive == null)
+            {
+                throw new FidiboApiException("Receive returned an empty result.");
+            }
+
+            Log("Receive state=" + (receive.State.HasValue ? receive.State.Value.ToString() : "null")
+                + ", remaining_capacity="
+                + (receive.RemainingCapacity.HasValue ? receive.RemainingCapacity.Value.ToString() : "null"));
+
+            if (!receive.AllowsPlayback)
+            {
+                throw new FidiboApiException(
+                    "This title cannot be played right now (receive state="
+                    + (receive.State.HasValue ? receive.State.Value.ToString() : "null")
+                    + ").");
+            }
+
+            Log("Step 2/3: GET playlist for content " + contentUuid);
+            var playlist = await _api
+                .GetAudiobookPlaylistAsync(contentUuid, cancellationToken)
+                .ConfigureAwait(true);
+
+            if (playlist == null || playlist.Episodes == null || playlist.Episodes.Count == 0)
+            {
+                throw new FidiboApiException("Playlist is empty for this audiobook.");
+            }
+
+            Log("Playlist episodes=" + playlist.Episodes.Count);
+
+            var selected = SelectEpisode(playlist, localProgress);
+            if (selected == null || string.IsNullOrWhiteSpace(selected.EpisodeUuid))
+            {
+                throw new FidiboApiException("Could not select an episode from the playlist.");
+            }
+
+            var initialProgress = ResolveInitialProgress(playlist, selected, localProgress);
+            Log("Selected episodeUuid=" + selected.EpisodeUuid
+                + ", title=" + (selected.Title ?? "(none)")
+                + ", initialProgressSeconds=" + initialProgress.ToString("0.###"));
+
+            Log("Step 3/3: GET stream for content=" + contentUuid + ", episode=" + selected.EpisodeUuid);
+            var stream = await _api
+                .GetAudiobookStreamAsync(contentUuid, selected.EpisodeUuid, cancellationToken)
+                .ConfigureAwait(true);
+
+            if (stream == null || string.IsNullOrWhiteSpace(stream.StreamLink))
+            {
+                throw new FidiboApiException("Stream response did not include stream_link.");
+            }
+
+            Log("Stream link obtained (length=" + stream.StreamLink.Length + ").");
+
+            return new PreparedPlayback
+            {
+                ContentUuid = contentUuid,
+                EpisodeUuid = selected.EpisodeUuid,
+                Title = string.IsNullOrWhiteSpace(title) ? selected.Title : title,
+                EpisodeTitle = selected.Title,
+                CoverUrl = coverUrl,
+                StreamUrl = stream.StreamLink,
+                Chapters = playlist.Episodes,
+                InitialProgressSeconds = initialProgress
+            };
+        }
+
+        private void StartNativePlayback(PreparedPlayback prepared)
+        {
+            if (prepared == null)
+            {
+                throw new ArgumentNullException(nameof(prepared));
+            }
+
+            Uri streamUri;
+            try
+            {
+                streamUri = new Uri(prepared.StreamUrl);
+            }
+            catch (Exception ex)
+            {
+                throw new FidiboApiException("stream_link is not a valid URI.", ex);
+            }
+
+            Log("Loading MediaPlayer source for episode " + prepared.EpisodeUuid
+                + " at " + prepared.InitialProgressSeconds.ToString("0.###") + "s");
+
+            lock (_sync)
+            {
+                _current = prepared;
+                if (prepared.Chapters != null)
+                {
+                    _chapters = new List<AudiobookPlaylistEpisode>(prepared.Chapters);
+                }
+
+                _savedPosition = prepared.InitialProgressSeconds > 0.5
+                    ? TimeSpan.FromSeconds(prepared.InitialProgressSeconds)
+                    : TimeSpan.Zero;
+                _applyInitialProgressOnOpen = prepared.InitialProgressSeconds > 0.5;
+
+                var source = MediaSource.CreateFromUri(streamUri);
+                _mediaPlayer.Source = source;
+                _mediaPlayer.Play();
+            }
+
+            StartProgressTimer();
+            RaisePlaybackStateChanged();
+        }
+
+        private AudiobookPlaylistEpisode FindChapter(string episodeUuid)
+        {
+            var chapters = Chapters;
+            for (var i = 0; i < chapters.Count; i++)
+            {
+                var chapter = chapters[i];
+                if (chapter != null
+                    && string.Equals(chapter.EpisodeUuid, episodeUuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    return chapter;
+                }
+            }
+
+            return null;
+        }
+
+        private void CaptureCurrentPosition()
+        {
+            if (_mediaPlayer.PlaybackSession == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var position = _mediaPlayer.PlaybackSession.Position;
+                if (position >= TimeSpan.Zero)
+                {
+                    _savedPosition = position;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Could not capture position: " + ex.Message);
+            }
+        }
+
+        private void PersistProgress()
+        {
+            PreparedPlayback current;
+            TimeSpan? position;
+
+            lock (_sync)
+            {
+                current = _current;
+                position = _savedPosition;
+            }
+
+            if (current == null || string.IsNullOrWhiteSpace(current.ContentUuid))
+            {
+                return;
+            }
+
+            if (!position.HasValue || position.Value < TimeSpan.Zero)
+            {
+                return;
+            }
+
+            _progressStore.Save(new PlaybackProgressRecord
+            {
+                ContentUuid = current.ContentUuid,
+                EpisodeUuid = current.EpisodeUuid,
+                Title = current.Title,
+                PositionSeconds = position.Value.TotalSeconds,
+                UpdatedUtcTicks = DateTime.UtcNow.Ticks
+            });
+        }
+
+        private void RestoreSavedPositionIfNeeded()
+        {
+            if (!_savedPosition.HasValue || _mediaPlayer.PlaybackSession == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var current = _mediaPlayer.PlaybackSession.Position;
+                var saved = _savedPosition.Value;
+
+                if (current + TimeSpan.FromSeconds(1) < saved)
+                {
+                    _mediaPlayer.PlaybackSession.Position = saved;
+                    Log("Restored saved position " + FormatPosition(saved));
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Could not restore position: " + ex.Message);
+            }
+        }
+
+        private static AudiobookPlaylistEpisode SelectEpisode(
+            AudiobookPlaylistResult playlist,
+            PlaybackProgressRecord localProgress)
+        {
+            if (localProgress != null
+                && !string.IsNullOrWhiteSpace(localProgress.EpisodeUuid))
+            {
+                var fromLocal = FindEpisode(playlist, localProgress.EpisodeUuid);
+                if (fromLocal != null)
+                {
+                    return fromLocal;
+                }
+            }
+
+            if (playlist.LastActivity != null
+                && !string.IsNullOrWhiteSpace(playlist.LastActivity.EpisodeUuid))
+            {
+                var fromActivity = FindEpisode(playlist, playlist.LastActivity.EpisodeUuid);
+                if (fromActivity != null)
+                {
+                    return fromActivity;
+                }
+            }
+
+            return playlist.Episodes[0];
+        }
+
+        private static double ResolveInitialProgress(
+            AudiobookPlaylistResult playlist,
+            AudiobookPlaylistEpisode selected,
+            PlaybackProgressRecord localProgress)
+        {
+            double apiProgress = 0;
+
+            if (playlist.LastActivity != null
+                && string.Equals(
+                    playlist.LastActivity.EpisodeUuid,
+                    selected.EpisodeUuid,
+                    StringComparison.OrdinalIgnoreCase)
+                && playlist.LastActivity.Progress.HasValue)
+            {
+                apiProgress = playlist.LastActivity.Progress.Value;
+            }
+            else if (selected.Progress.HasValue)
+            {
+                apiProgress = selected.Progress.Value;
+            }
+
+            if (localProgress != null
+                && string.Equals(
+                    localProgress.EpisodeUuid,
+                    selected.EpisodeUuid,
+                    StringComparison.OrdinalIgnoreCase)
+                && localProgress.PositionSeconds > 0)
+            {
+                Log("Using local progress " + localProgress.PositionSeconds.ToString("0.###")
+                    + "s (API had " + apiProgress.ToString("0.###") + "s)");
+                return localProgress.PositionSeconds;
+            }
+
+            return apiProgress;
+        }
+
+        private static AudiobookPlaylistEpisode FindEpisode(
+            AudiobookPlaylistResult playlist,
+            string episodeUuid)
+        {
+            if (playlist == null || playlist.Episodes == null)
+            {
+                return null;
+            }
+
+            for (var i = 0; i < playlist.Episodes.Count; i++)
+            {
+                var episode = playlist.Episodes[i];
+                if (episode != null
+                    && string.Equals(episode.EpisodeUuid, episodeUuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    return episode;
+                }
+            }
+
+            return null;
+        }
+
+        private void MediaPlayer_MediaOpened(MediaPlayer sender, object args)
+        {
+            if (!_applyInitialProgressOnOpen)
+            {
+                return;
+            }
+
+            PreparedPlayback current;
+            lock (_sync)
+            {
+                current = _current;
+                _applyInitialProgressOnOpen = false;
+            }
+
+            if (current == null || current.InitialProgressSeconds <= 0.5)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_mediaPlayer.PlaybackSession != null)
+                {
+                    var position = TimeSpan.FromSeconds(current.InitialProgressSeconds);
+                    _mediaPlayer.PlaybackSession.Position = position;
+                    _savedPosition = position;
+                    PersistProgress();
+                    Log("Seeked to " + FormatPosition(position) + " after MediaOpened");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Seek failed: " + ex.Message);
+            }
+        }
+
+        private void MediaPlayer_MediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
+        {
+            var error = args != null ? args.ErrorMessage : "unknown";
+            Log("MediaPlayer failed: " + error);
+            StopProgressTimer();
+            RaisePlaybackStateChanged();
+        }
+
+        private void MediaPlayer_CurrentStateChanged(MediaPlayer sender, object args)
+        {
+            if (IsPlaying)
+            {
+                StartProgressTimer();
+            }
+            else
+            {
+                CaptureCurrentPosition();
+                PersistProgress();
+                StopProgressTimer();
+            }
+
+            RaisePlaybackStateChanged();
+        }
+
+        private void ProgressTimer_Callback(object state)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            CaptureCurrentPosition();
+            PersistProgress();
+        }
+
+        private void StartProgressTimer()
+        {
+            try
+            {
+                _progressTimer.Change(ProgressSaveInterval, ProgressSaveInterval);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        private void StopProgressTimer()
+        {
+            try
+            {
+                _progressTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        private void RaisePlaybackStateChanged()
+        {
+            var handler = PlaybackStateChanged;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+        }
+
+        private void ThrowIfDisposed()
+        {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(FidiboPlayerService));
+            }
+        }
+
+        private static void EnsureNotEmpty(string value, string paramName)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new ArgumentException("Value cannot be empty.", paramName);
+            }
+        }
+
+        private static string FormatPosition(TimeSpan? position)
+        {
+            return position.HasValue ? position.Value.ToString(@"hh\:mm\:ss") : "(none)";
+        }
+
+        private static void Log(string message)
+        {
+            Debug.WriteLine("[FidiboPlayer] " + message);
+        }
+    }
+}

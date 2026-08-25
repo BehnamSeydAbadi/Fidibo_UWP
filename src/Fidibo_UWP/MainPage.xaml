@@ -1,0 +1,30 @@
+﻿<Page
+    x:Class="Fidibo_UWP.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Style="{StaticResource AuthPageStyle}">
+
+    <Grid Background="{StaticResource AuthBackgroundBrush}">
+        <StackPanel HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MaxWidth="420"
+                    Margin="24">
+            <TextBlock Text="فیدیبو"
+                       Style="{StaticResource AuthBrandTextStyle}" />
+            <TextBlock Text="ورود با موفقیت انجام شد"
+                       Style="{StaticResource AuthTitleTextStyle}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center" />
+            <TextBlock x:Name="WelcomeText"
+                       Style="{StaticResource AuthSubtitleTextStyle}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center" />
+            <Button Content="خروج / بازگشت به ورود"
+                    Style="{StaticResource AuthSecondaryButtonStyle}"
+                    Click="LogoutButton_Click" />
+        </StackPanel>
+    </Grid>
+</Page>

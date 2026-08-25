@@ -1,0 +1,151 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Color x:Key="AuthBackgroundColor">#FFF8F5F1</Color>
+    <Color x:Key="AuthSurfaceColor">#FFFFFFFF</Color>
+    <Color x:Key="AuthOnSurfaceColor">#FF23211F</Color>
+    <Color x:Key="AuthMutedColor">#FF695E4F</Color>
+    <Color x:Key="AuthBorderColor">#FFE5DCCF</Color>
+    <Color x:Key="AuthPrimaryColor">#FF714EB4</Color>
+    <Color x:Key="AuthPrimaryHoverColor">#FF553A89</Color>
+    <Color x:Key="AuthLinkColor">#FF499CFA</Color>
+    <Color x:Key="AuthErrorColor">#FFF54C4C</Color>
+    <Color x:Key="AuthSecondaryButtonColor">#FFF2EDE6</Color>
+
+    <SolidColorBrush x:Key="AuthBackgroundBrush" Color="{StaticResource AuthBackgroundColor}" />
+    <SolidColorBrush x:Key="AuthSurfaceBrush" Color="{StaticResource AuthSurfaceColor}" />
+    <SolidColorBrush x:Key="AuthOnSurfaceBrush" Color="{StaticResource AuthOnSurfaceColor}" />
+    <SolidColorBrush x:Key="AuthMutedBrush" Color="{StaticResource AuthMutedColor}" />
+    <SolidColorBrush x:Key="AuthBorderBrush" Color="{StaticResource AuthBorderColor}" />
+    <SolidColorBrush x:Key="AuthPrimaryBrush" Color="{StaticResource AuthPrimaryColor}" />
+    <SolidColorBrush x:Key="AuthPrimaryHoverBrush" Color="{StaticResource AuthPrimaryHoverColor}" />
+    <SolidColorBrush x:Key="AuthLinkBrush" Color="{StaticResource AuthLinkColor}" />
+    <SolidColorBrush x:Key="AuthErrorBrush" Color="{StaticResource AuthErrorColor}" />
+    <SolidColorBrush x:Key="AuthSecondaryButtonBrush" Color="{StaticResource AuthSecondaryButtonColor}" />
+
+    <Style x:Key="AuthPageStyle" TargetType="Page">
+        <Setter Property="Background" Value="{StaticResource AuthBackgroundBrush}" />
+        <Setter Property="FlowDirection" Value="RightToLeft" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+    </Style>
+
+    <Style x:Key="AuthTitleTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="24" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,8,0,24" />
+    </Style>
+
+    <Style x:Key="AuthSubtitleTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Foreground" Value="{StaticResource AuthMutedBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,0,0,20" />
+    </Style>
+
+    <Style x:Key="AuthFieldLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+
+    <Style x:Key="AuthErrorTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource AuthErrorBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Setter Property="Margin" Value="0,6,0,0" />
+    </Style>
+
+    <Style x:Key="AuthTextBoxStyle" TargetType="TextBox">
+        <Setter Property="MinHeight" Value="48" />
+        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Background" Value="{StaticResource AuthSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AuthBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+    </Style>
+
+    <Style x:Key="AuthPasswordBoxStyle" TargetType="PasswordBox">
+        <Setter Property="MinHeight" Value="48" />
+        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Background" Value="{StaticResource AuthSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AuthBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+    </Style>
+
+    <Style x:Key="AuthPrimaryButtonStyle" TargetType="Button">
+        <Setter Property="MinHeight" Value="48" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{StaticResource AuthPrimaryBrush}" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="16,10" />
+        <Setter Property="Margin" Value="0,16,0,0" />
+    </Style>
+
+    <Style x:Key="AuthSecondaryButtonStyle" TargetType="Button">
+        <Setter Property="MinHeight" Value="48" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{StaticResource AuthSecondaryButtonBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AuthBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="16,10" />
+        <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
+
+    <Style x:Key="AuthLinkButtonStyle" TargetType="HyperlinkButton">
+        <Setter Property="Foreground" Value="{StaticResource AuthLinkBrush}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="AuthBackButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="8" />
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Foreground" Value="{StaticResource AuthOnSurfaceBrush}" />
+    </Style>
+
+    <Style x:Key="AuthCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource AuthSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AuthBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="28,24" />
+        <Setter Property="MaxWidth" Value="440" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="AuthDividerTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource AuthMutedBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,16,0,8" />
+    </Style>
+
+    <Style x:Key="AuthBrandTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="28" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource AuthPrimaryBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+</ResourceDictionary>

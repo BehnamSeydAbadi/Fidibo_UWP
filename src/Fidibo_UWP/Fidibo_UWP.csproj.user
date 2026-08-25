@@ -9,5 +9,6 @@
     <AppIconSource>C:\Users\Admin\Desktop\fidibo_logo_400x400.jpg</AppIconSource>
     <SplashScreenSource>C:\Users\Admin\Desktop\fidibo_logo_400x400.jpg</SplashScreenSource>
     <PackageLogoSource>C:\Users\Admin\Desktop\fidibo_logo_400x400.jpg</PackageLogoSource>
+    <ProjectView>ProjectFiles</ProjectView>
   </PropertyGroup>
 </Project>

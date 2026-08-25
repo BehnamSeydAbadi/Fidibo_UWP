@@ -19,7 +19,7 @@ Built against the same public API surface as the Fidibo web app (`https://api.fi
 | Setting | Value |
 |--------|--------|
 | Target | `10.0.15063.0` |
-| Min | `10.0.14393.0` |
+| Min | `10.0.15063.0` |
 | Tooling | Visual Studio **2017** recommended (esp. ARM packaging) |
 
 Do not raise the min/target SDK versions if you need Windows 10 Mobile compatibility.

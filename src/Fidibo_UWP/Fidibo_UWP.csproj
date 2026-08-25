@@ -12,7 +12,7 @@
     <DefaultLanguage>en-US</DefaultLanguage>
     <TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>
     <TargetPlatformVersion Condition=" '$(TargetPlatformVersion)' == '' ">10.0.15063.0</TargetPlatformVersion>
-    <TargetPlatformMinVersion>10.0.14393.0</TargetPlatformMinVersion>
+    <TargetPlatformMinVersion>10.0.15063.0</TargetPlatformMinVersion>
     <MinimumVisualStudioVersion>14</MinimumVisualStudioVersion>
     <FileAlignment>512</FileAlignment>
     <ProjectTypeGuids>{A5A43C5B-DE2A-4C0C-9213-0A381AF9435A};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
@@ -265,6 +265,52 @@
       <Version>6.2.8</Version>
     </PackageReference>
   </ItemGroup>
+  <!--
+    Windows 10 Mobile (ARM) needs Microsoft.VCLibs.140.00.Debug + CoreRuntime.
+    Current SDKs advertise VCLibs MinVersion 14.0.33519.0, but the only ARM32
+    appx available is 14.0.30035.0 — that mismatch causes DEP0700 / 0x80073CF3.
+    Keep the SDKReference (so VS deploys the ARM appx), then rewrite MinVersion.
+    ARM packages live in tools\vclibs-arm\ and ExtensionSDKs\...\AppX\{Debug|Retail}\ARM\.
+  -->
+  <ItemGroup>
+    <SDKReference Include="Microsoft.VCLibs, Version=14.0">
+      <Name>Microsoft Visual C++ 2015 Runtime Package for Universal Windows</Name>
+    </SDKReference>
+    <SDKReference Include="Microsoft.NET.CoreRuntime, Version=1.1">
+      <Name>Microsoft.NET.CoreRuntime</Name>
+    </SDKReference>
+  </ItemGroup>
+  <Target Name="FixArmVclibsMinVersion" AfterTargets="_GenerateCurrentProjectAppxManifest">
+    <PropertyGroup>
+      <_FidiboAppxManifest Condition="'$(AppxManifest)' != ''">$(AppxManifest)</_FidiboAppxManifest>
+      <_FidiboAppxManifest Condition="'$(_FidiboAppxManifest)' == '' and Exists('$(OutDir)AppxManifest.xml')">$(OutDir)AppxManifest.xml</_FidiboAppxManifest>
+    </PropertyGroup>
+    <XmlPoke Condition="'$(_FidiboAppxManifest)' != '' and Exists('$(_FidiboAppxManifest)')"
+             XmlInputPath="$(_FidiboAppxManifest)"
+             Query="//*[local-name()='PackageDependency' and @Name='Microsoft.VCLibs.140.00.Debug']/@MinVersion"
+             Value="14.0.30035.0" />
+    <XmlPoke Condition="'$(_FidiboAppxManifest)' != '' and Exists('$(_FidiboAppxManifest)')"
+             XmlInputPath="$(_FidiboAppxManifest)"
+             Query="//*[local-name()='PackageDependency' and @Name='Microsoft.VCLibs.140.00']/@MinVersion"
+             Value="14.0.30035.0" />
+  </Target>
+  <!-- Layout / Core manifest copies are produced later; patch those too. -->
+  <Target Name="FixArmVclibsMinVersionInLayout" AfterTargets="_CreateLayout">
+    <ItemGroup>
+      <_FidiboManifests Include="$(OutDir)AppxManifest.xml" Condition="Exists('$(OutDir)AppxManifest.xml')" />
+      <_FidiboManifests Include="$(OutDir)Core\AppxManifest.xml" Condition="Exists('$(OutDir)Core\AppxManifest.xml')" />
+      <_FidiboManifests Include="$(LayoutDir)AppxManifest.xml" Condition="'$(LayoutDir)' != '' and Exists('$(LayoutDir)AppxManifest.xml')" />
+    </ItemGroup>
+    <XmlPoke Condition="'@(_FidiboManifests)' != ''"
+             XmlInputPath="%(_FidiboManifests.Identity)"
+             Query="//*[local-name()='PackageDependency' and @Name='Microsoft.VCLibs.140.00.Debug']/@MinVersion"
+             Value="14.0.30035.0" />
+    <XmlPoke Condition="'@(_FidiboManifests)' != ''"
+             XmlInputPath="%(_FidiboManifests.Identity)"
+             Query="//*[local-name()='PackageDependency' and @Name='Microsoft.VCLibs.140.00']/@MinVersion"
+             Value="14.0.30035.0" />
+  </Target>
+
   <PropertyGroup Condition=" '$(VisualStudioVersion)' == '' or '$(VisualStudioVersion)' &lt; '14.0' ">
     <VisualStudioVersion>14.0</VisualStudioVersion>
   </PropertyGroup>

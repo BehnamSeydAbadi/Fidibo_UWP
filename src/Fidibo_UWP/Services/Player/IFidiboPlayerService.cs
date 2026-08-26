@@ -29,6 +29,16 @@ namespace Fidibo_UWP.Services.Player
         string CurrentCoverUrl { get; }
 
         /// <summary>
+        /// Current playback position within the active chapter stream.
+        /// </summary>
+        TimeSpan Position { get; }
+
+        /// <summary>
+        /// Natural duration of the active chapter stream. Zero when unknown.
+        /// </summary>
+        TimeSpan Duration { get; }
+
+        /// <summary>
         /// Chapters from the playlist API for the currently prepared audiobook.
         /// </summary>
         IReadOnlyList<AudiobookPlaylistEpisode> Chapters { get; }
@@ -59,6 +69,11 @@ namespace Fidibo_UWP.Services.Player
         void Resume();
 
         void Stop();
+
+        /// <summary>
+        /// Seeks within the current chapter. Clamped to [0, Duration].
+        /// </summary>
+        void Seek(TimeSpan position);
 
         void SaveProgress();
     }

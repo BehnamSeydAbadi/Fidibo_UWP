@@ -5,8 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fidibo_UWP.Models.Playback;
 using Fidibo_UWP.Services.Api;
+using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
+using Windows.Storage.Streams;
 
 namespace Fidibo_UWP.Services.Player
 {
@@ -52,6 +54,8 @@ namespace Fidibo_UWP.Services.Player
             _progressStore = progressStore;
             _mediaPlayer = new MediaPlayer();
             _mediaPlayer.AutoPlay = false;
+            _mediaPlayer.AudioCategory = MediaPlayerAudioCategory.Media;
+            _mediaPlayer.CommandManager.IsEnabled = true;
             _mediaPlayer.MediaFailed += MediaPlayer_MediaFailed;
             _mediaPlayer.MediaOpened += MediaPlayer_MediaOpened;
             _mediaPlayer.CurrentStateChanged += MediaPlayer_CurrentStateChanged;
@@ -115,6 +119,47 @@ namespace Fidibo_UWP.Services.Player
         public string CurrentCoverUrl
         {
             get { return _current != null ? _current.CoverUrl : null; }
+        }
+
+        public TimeSpan Position
+        {
+            get
+            {
+                if (_mediaPlayer.PlaybackSession == null)
+                {
+                    return _savedPosition ?? TimeSpan.Zero;
+                }
+
+                try
+                {
+                    return _mediaPlayer.PlaybackSession.Position;
+                }
+                catch
+                {
+                    return _savedPosition ?? TimeSpan.Zero;
+                }
+            }
+        }
+
+        public TimeSpan Duration
+        {
+            get
+            {
+                if (_mediaPlayer.PlaybackSession == null)
+                {
+                    return TimeSpan.Zero;
+                }
+
+                try
+                {
+                    var duration = _mediaPlayer.PlaybackSession.NaturalDuration;
+                    return duration > TimeSpan.Zero ? duration : TimeSpan.Zero;
+                }
+                catch
+                {
+                    return TimeSpan.Zero;
+                }
+            }
         }
 
         public IReadOnlyList<AudiobookPlaylistEpisode> Chapters
@@ -277,6 +322,42 @@ namespace Fidibo_UWP.Services.Player
             RaisePlaybackStateChanged();
         }
 
+        public void Seek(TimeSpan position)
+        {
+            ThrowIfDisposed();
+
+            if (!HasActiveItem || _mediaPlayer.PlaybackSession == null)
+            {
+                Log("Seek ignored: no active playback session.");
+                return;
+            }
+
+            try
+            {
+                var duration = Duration;
+                var clamped = position;
+                if (clamped < TimeSpan.Zero)
+                {
+                    clamped = TimeSpan.Zero;
+                }
+
+                if (duration > TimeSpan.Zero && clamped > duration)
+                {
+                    clamped = duration;
+                }
+
+                _mediaPlayer.PlaybackSession.Position = clamped;
+                _savedPosition = clamped;
+                PersistProgress();
+                Log("Seek to " + FormatPosition(clamped));
+                RaisePlaybackStateChanged();
+            }
+            catch (Exception ex)
+            {
+                Log("Seek failed: " + ex.Message);
+            }
+        }
+
         public void SaveProgress()
         {
             if (_disposed)
@@ -435,12 +516,46 @@ namespace Fidibo_UWP.Services.Player
                 _applyInitialProgressOnOpen = prepared.InitialProgressSeconds > 0.5;
 
                 var source = MediaSource.CreateFromUri(streamUri);
-                _mediaPlayer.Source = source;
+                var playbackItem = new MediaPlaybackItem(source);
+                ApplyDisplayProperties(playbackItem, prepared);
+                _mediaPlayer.Source = playbackItem;
                 _mediaPlayer.Play();
             }
 
             StartProgressTimer();
             RaisePlaybackStateChanged();
+        }
+
+        private static void ApplyDisplayProperties(MediaPlaybackItem playbackItem, PreparedPlayback prepared)
+        {
+            if (playbackItem == null || prepared == null)
+            {
+                return;
+            }
+
+            var props = playbackItem.GetDisplayProperties();
+            props.Type = MediaPlaybackType.Music;
+            props.MusicProperties.Title = string.IsNullOrWhiteSpace(prepared.Title)
+                ? "کتاب صوتی"
+                : prepared.Title;
+            props.MusicProperties.Artist = string.IsNullOrWhiteSpace(prepared.EpisodeTitle)
+                ? "فیدیبو"
+                : prepared.EpisodeTitle;
+            props.MusicProperties.AlbumTitle = "فیدیبو";
+
+            if (!string.IsNullOrWhiteSpace(prepared.CoverUrl))
+            {
+                try
+                {
+                    props.Thumbnail = RandomAccessStreamReference.CreateFromUri(new Uri(prepared.CoverUrl));
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[FidiboPlayer] SMTC thumbnail skipped: " + ex.Message);
+                }
+            }
+
+            playbackItem.ApplyDisplayProperties(props);
         }
 
         private AudiobookPlaylistEpisode FindChapter(string episodeUuid)

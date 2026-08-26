@@ -5,9 +5,9 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    Style="{StaticResource AuthPageStyle}">
+    Style="{StaticResource AppPageStyle}">
 
-    <Grid Background="{StaticResource AuthBackgroundBrush}">
+    <Grid Background="{StaticResource AppPageBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -15,55 +15,54 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0"
-                Background="{StaticResource AuthSurfaceBrush}"
-                BorderBrush="{StaticResource AuthBorderBrush}"
-                BorderThickness="0,0,0,1"
-                Padding="16,12">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <!-- Header + search -->
+        <Border Grid.Row="0" Style="{StaticResource HeaderChromeStyle}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="فیدیبو"
-                               FontSize="14"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource AuthPrimaryBrush}" />
-                    <TextBlock Text="همه کتاب‌های من"
-                               FontSize="18"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource AuthOnSurfaceBrush}" />
-                    <TextBlock x:Name="StatusText"
-                               FontSize="12"
-                               Foreground="{StaticResource AuthMutedBrush}"
-                               Margin="0,4,0,0" />
-                </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="فیدیبو" Style="{StaticResource BrandTextStyle}" />
+                        <TextBlock Text="کتابخانه من" Style="{StaticResource TitleTextStyle}" />
+                        <TextBlock x:Name="StatusText"
+                                   Style="{StaticResource MetaTextStyle}"
+                                   Margin="0,6,0,0" />
+                    </StackPanel>
 
-                <Button Grid.Column="1"
-                        x:Name="RefreshButton"
-                        Content="بروزرسانی"
-                        Style="{StaticResource AuthSecondaryButtonStyle}"
-                        Margin="8,0,0,0"
-                        MinWidth="96"
-                        Padding="12,8"
-                        Click="RefreshButton_Click" />
+                    <Button Grid.Column="1"
+                            x:Name="RefreshButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Content="&#xE72C;"
+                            ToolTipService.ToolTip="بروزرسانی"
+                            Click="RefreshButton_Click" />
 
-                <Button Grid.Column="2"
-                        Content="خروج"
-                        Style="{StaticResource AuthSecondaryButtonStyle}"
-                        Margin="8,0,0,0"
-                        MinWidth="72"
-                        Padding="12,8"
-                        Click="LogoutButton_Click" />
-            </Grid>
+                    <Button Grid.Column="2"
+                            Style="{StaticResource IconButtonStyle}"
+                            Content="&#xE7E8;"
+                            ToolTipService.ToolTip="خروج"
+                            Click="LogoutButton_Click" />
+                </Grid>
+
+                <TextBox x:Name="SearchBox"
+                         Style="{StaticResource SearchBoxStyle}"
+                         Margin="0,14,0,0"
+                         PlaceholderText="جستجو در کتابخانه…"
+                         TextChanged="SearchBox_TextChanged" />
+            </StackPanel>
         </Border>
 
+        <Border Grid.Row="0"
+                Style="{StaticResource HairlineSeparatorStyle}"
+                VerticalAlignment="Bottom" />
+
+        <!-- Book grid -->
         <Grid x:Name="BooksHostGrid"
               Grid.Row="1"
-              Padding="4,8"
+              Padding="8,16,8,8"
               SizeChanged="BooksHostGrid_SizeChanged">
             <GridView x:Name="BooksGridView"
                       SelectionMode="None"
@@ -87,7 +86,7 @@
                 </GridView.ItemContainerStyle>
                 <GridView.ItemTemplate>
                     <DataTemplate>
-                        <Grid Margin="6,6"
+                        <Grid Margin="6,8"
                               HorizontalAlignment="Stretch"
                               VerticalAlignment="Stretch">
                             <Grid.RowDefinitions>
@@ -96,25 +95,16 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Border Grid.Row="0"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Stretch"
-                                    Background="{StaticResource AuthSecondaryButtonBrush}"
-                                    CornerRadius="6"
-                                    BorderBrush="{StaticResource AuthBorderBrush}"
-                                    BorderThickness="1">
+                            <Border Grid.Row="0" Style="{StaticResource BookCoverBorderStyle}">
                                 <Grid>
                                     <Image Source="{Binding CoverImage}"
                                            Stretch="UniformToFill"
                                            HorizontalAlignment="Stretch"
                                            VerticalAlignment="Stretch" />
-                                    <Border VerticalAlignment="Bottom"
-                                            HorizontalAlignment="Stretch"
-                                            Background="#CC714EB4"
-                                            Padding="4,3"
+                                    <Border Style="{StaticResource AudiobookBadgeStyle}"
                                             Visibility="{Binding AudiobookBadgeVisibility}">
                                         <TextBlock Text="صوتی"
-                                                   FontSize="11"
+                                                   FontSize="10"
                                                    FontWeight="SemiBold"
                                                    Foreground="White"
                                                    HorizontalAlignment="Center" />
@@ -124,35 +114,28 @@
 
                             <TextBlock Grid.Row="1"
                                        Text="{Binding Title}"
-                                       Margin="2,8,2,0"
-                                       FontSize="14"
-                                       FontWeight="SemiBold"
-                                       TextWrapping="Wrap"
-                                       TextAlignment="Center"
-                                       MaxLines="2"
-                                       TextTrimming="CharacterEllipsis"
-                                       Foreground="{StaticResource AuthOnSurfaceBrush}" />
+                                       Style="{StaticResource BookTitleTextStyle}" />
 
                             <TextBlock Grid.Row="2"
                                        Text="{Binding ContentType}"
+                                       Style="{StaticResource MetaTextStyle}"
                                        Margin="2,4,2,2"
-                                       FontSize="11"
-                                       TextAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"
-                                       Foreground="{StaticResource AuthMutedBrush}" />
+                                       TextAlignment="Center" />
                         </Grid>
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
 
-            <TextBlock x:Name="MessageText"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       TextAlignment="Center"
-                       TextWrapping="Wrap"
-                       Margin="24"
-                       Visibility="Collapsed"
-                       Foreground="{StaticResource AuthMutedBrush}" />
+            <!-- Empty state -->
+            <StackPanel x:Name="EmptyStatePanel"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <FontIcon Style="{StaticResource EmptyStateIconStyle}"
+                          Glyph="&#xE8F1;" />
+                <TextBlock x:Name="MessageText"
+                           Style="{StaticResource EmptyStateTextStyle}" />
+            </StackPanel>
 
             <ProgressRing x:Name="BusyRing"
                           Width="40"
@@ -163,189 +146,232 @@
                           VerticalAlignment="Center" />
         </Grid>
 
+        <!-- Now playing -->
         <Border Grid.Row="2"
                 x:Name="NowPlayingBar"
-                Background="{StaticResource AuthSurfaceBrush}"
-                BorderBrush="{StaticResource AuthBorderBrush}"
-                BorderThickness="0,1,0,0"
-                Padding="12,10"
+                Style="{StaticResource NowPlayingBarStyle}"
                 Visibility="Collapsed">
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                    <TextBlock x:Name="NowPlayingTitle"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               TextWrapping="NoWrap"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{StaticResource AuthOnSurfaceBrush}" />
-                    <TextBlock x:Name="NowPlayingSubtitle"
-                               FontSize="11"
-                               Margin="0,2,0,0"
-                               TextWrapping="NoWrap"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{StaticResource AuthMutedBrush}" />
-                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <Button Grid.Column="1"
-                        x:Name="ChaptersButton"
-                        Content="فهرست"
-                        Style="{StaticResource AuthSecondaryButtonStyle}"
-                        MinWidth="64"
-                        Padding="10,8"
-                        Margin="4,0,0,0"
-                        Click="ChaptersButton_Click" />
+                    <Border Width="40"
+                            Height="56"
+                            Style="{StaticResource BookCoverBorderStyle}"
+                            Margin="0,0,10,0">
+                        <Image x:Name="NowPlayingCover"
+                               Stretch="UniformToFill" />
+                    </Border>
 
-                <Button Grid.Column="2"
-                        x:Name="PauseButton"
-                        Content="توقف"
-                        Style="{StaticResource AuthSecondaryButtonStyle}"
-                        MinWidth="64"
-                        Padding="10,8"
-                        Margin="4,0,0,0"
-                        Click="PauseButton_Click" />
+                    <StackPanel Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0">
+                        <TextBlock x:Name="NowPlayingTitle"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource AppOnSurfaceBrush}" />
+                        <TextBlock x:Name="NowPlayingSubtitle"
+                                   Style="{StaticResource MetaTextStyle}"
+                                   Margin="0,3,0,0"
+                                   TextWrapping="NoWrap" />
+                    </StackPanel>
 
-                <Button Grid.Column="3"
-                        x:Name="PlayButton"
-                        Content="پخش"
-                        Style="{StaticResource AuthSecondaryButtonStyle}"
-                        MinWidth="64"
-                        Padding="10,8"
-                        Margin="4,0,0,0"
-                        Click="PlayButton_Click" />
+                    <Button Grid.Column="2"
+                            x:Name="ChaptersButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Content="&#xE8FD;"
+                            ToolTipService.ToolTip="فهرست فصل‌ها"
+                            Click="ChaptersButton_Click" />
 
-                <Button Grid.Column="4"
-                        Content="قطع"
-                        Style="{StaticResource AuthSecondaryButtonStyle}"
-                        MinWidth="56"
-                        Padding="10,8"
-                        Margin="4,0,0,0"
-                        Click="StopButton_Click" />
+                    <Button Grid.Column="3"
+                            x:Name="PlayPauseButton"
+                            Style="{StaticResource AccentIconButtonStyle}"
+                            Content="&#xE768;"
+                            ToolTipService.ToolTip="پخش / توقف"
+                            Margin="4,0"
+                            Click="PlayPauseButton_Click" />
+
+                    <Button Grid.Column="4"
+                            x:Name="StopButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Content="&#xE71A;"
+                            ToolTipService.ToolTip="قطع"
+                            Click="StopButton_Click" />
+                </Grid>
+
+                <Slider Grid.Row="1"
+                        x:Name="ProgressSlider"
+                        Style="{StaticResource ProgressSliderStyle}"
+                        ValueChanged="ProgressSlider_ValueChanged" />
+
+                <Grid Grid.Row="2" Margin="0,0,0,2">
+                    <TextBlock x:Name="PositionText"
+                               Style="{StaticResource MetaTextStyle}"
+                               HorizontalAlignment="Left"
+                               Text="0:00" />
+                    <TextBlock x:Name="DurationText"
+                               Style="{StaticResource MetaTextStyle}"
+                               HorizontalAlignment="Right"
+                               Text="0:00" />
+                </Grid>
             </Grid>
         </Border>
 
         <Button Grid.Row="3"
                 x:Name="LoadMoreButton"
                 Content="موارد بیشتر"
-                Style="{StaticResource AuthPrimaryButtonStyle}"
-                Margin="16,8,16,16"
+                Style="{StaticResource AppPrimaryButtonStyle}"
                 Visibility="Collapsed"
                 Click="LoadMoreButton_Click" />
 
-        <!-- In-page chapter list modal (no navigation) -->
+        <!-- Chapter bottom sheet -->
         <Grid x:Name="ChapterModalOverlay"
               Grid.RowSpan="4"
               Visibility="Collapsed"
-              Background="#99000000">
-            <Border HorizontalAlignment="Stretch"
+              Background="{StaticResource AppScrimBrush}"
+              Tapped="ChapterModalOverlay_Tapped">
+            <Border x:Name="ChapterSheet"
+                    Style="{StaticResource BottomSheetStyle}"
                     VerticalAlignment="Stretch"
-                    Margin="16,40"
-                    MaxWidth="480"
-                    Background="{StaticResource AuthSurfaceBrush}"
-                    BorderBrush="{StaticResource AuthBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    Padding="12">
+                    Margin="0,72,0,0"
+                    Tapped="ChapterSheet_Tapped">
                 <Grid>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <Grid Margin="4,0,4,12">
-                        <TextBlock Text="فهرست بخش‌ها"
-                                   FontSize="17"
-                                   FontWeight="SemiBold"
-                                   HorizontalAlignment="Center"
-                                   Foreground="{StaticResource AuthOnSurfaceBrush}" />
-                        <Button Content="✕"
+                    <!-- Grab + title -->
+                    <Grid Padding="16,12,8,8">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border Width="36"
+                                    Height="3"
+                                    CornerRadius="1.5"
+                                    Background="{StaticResource AppSeparatorBrush}"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,0,0,10" />
+                            <TextBlock Text="فهرست بخش‌ها"
+                                       Style="{StaticResource SectionHeaderStyle}"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <Button Content="&#xE711;"
+                                Style="{StaticResource IconButtonStyle}"
                                 HorizontalAlignment="Left"
-                                MinWidth="40"
-                                Padding="8,4"
-                                Style="{StaticResource AuthSecondaryButtonStyle}"
+                                VerticalAlignment="Top"
                                 Click="CloseChapterModalButton_Click" />
                     </Grid>
 
-                    <Grid Grid.Row="1" Margin="4,0,4,12">
+                    <!-- Book header -->
+                    <Grid Grid.Row="1" Margin="16,4,16,12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="56" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <Border Width="48"
-                                Height="68"
-                                Background="{StaticResource AuthSecondaryButtonBrush}"
-                                CornerRadius="4">
+                        <Border Width="56"
+                                Height="80"
+                                Style="{StaticResource BookCoverBorderStyle}">
                             <Image x:Name="ChapterModalCover"
                                    Stretch="UniformToFill" />
                         </Border>
 
-                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="1"
+                                    Margin="14,0,0,0"
+                                    VerticalAlignment="Center">
                             <TextBlock x:Name="ChapterModalBookTitle"
-                                       FontSize="14"
+                                       FontSize="16"
                                        FontWeight="SemiBold"
                                        TextWrapping="Wrap"
-                                       Foreground="{StaticResource AuthOnSurfaceBrush}" />
+                                       MaxLines="2"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource AppOnSurfaceBrush}" />
+                            <TextBlock Text="فصل فعلی"
+                                       Style="{StaticResource MetaTextStyle}"
+                                       Margin="0,8,0,2" />
                             <TextBlock x:Name="ChapterModalCurrentChapter"
-                                       FontSize="12"
-                                       Margin="0,4,0,0"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
                                        TextWrapping="Wrap"
-                                       Foreground="{StaticResource AuthMutedBrush}" />
+                                       MaxLines="2"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource AppAccentBrush}" />
                         </StackPanel>
                     </Grid>
 
+                    <Border Grid.Row="2"
+                            Style="{StaticResource HairlineSeparatorStyle}"
+                            Margin="0,0,0,4" />
+
                     <ListView x:Name="ChaptersListView"
-                              Grid.Row="2"
-                              SelectionMode="None">
+                              Grid.Row="3"
+                              SelectionMode="None"
+                              Padding="0,0,0,12">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="0,0,0,8" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="MinHeight" Value="0" />
                             </Style>
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource AuthSecondaryButtonBrush}"
-                                        CornerRadius="8"
-                                        Padding="10">
+                                <Border Background="{Binding RowBackground}"
+                                        Padding="0"
+                                        MinHeight="56">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="3" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
 
-                                        <StackPanel VerticalAlignment="Center">
+                                        <Border Background="{StaticResource AppAccentBrush}"
+                                                Visibility="{Binding AccentBarVisibility}" />
+
+                                        <StackPanel Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Margin="16,12,8,12">
                                             <TextBlock Text="{Binding Title}"
                                                        FontSize="14"
                                                        FontWeight="SemiBold"
                                                        TextWrapping="Wrap"
-                                                       Foreground="{StaticResource AuthOnSurfaceBrush}" />
-                                            <TextBlock Text="{Binding DurationText}"
-                                                       FontSize="12"
-                                                       Margin="0,4,0,0"
-                                                       Foreground="{StaticResource AuthMutedBrush}" />
-                                            <TextBlock Text="{Binding StatusText}"
-                                                       FontSize="11"
-                                                       Margin="0,2,0,0"
-                                                       Foreground="{StaticResource AuthPrimaryBrush}" />
+                                                       MaxLines="2"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Foreground="{StaticResource AppOnSurfaceBrush}" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                <TextBlock Text="{Binding DurationText}"
+                                                           Style="{StaticResource MetaTextStyle}" />
+                                                <TextBlock Text="{Binding StatusText}"
+                                                           FontSize="12"
+                                                           Margin="10,0,0,0"
+                                                           Foreground="{StaticResource AppAccentBrush}"
+                                                           Visibility="{Binding StatusVisibility}" />
+                                            </StackPanel>
                                         </StackPanel>
 
-                                        <Button Grid.Column="1"
-                                                Content="▶"
+                                        <Button Grid.Column="3"
+                                                Content="&#xE768;"
                                                 Tag="{Binding EpisodeUuid}"
-                                                MinWidth="44"
-                                                MinHeight="44"
-                                                Padding="8"
-                                                Margin="8,0,0,0"
-                                                Style="{StaticResource AuthPrimaryButtonStyle}"
+                                                Style="{StaticResource ChapterPlayIconButtonStyle}"
+                                                Margin="4,0,8,0"
                                                 Click="ChapterPlayButton_Click" />
                                     </Grid>
                                 </Border>

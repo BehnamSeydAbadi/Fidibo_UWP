@@ -1,0 +1,6 @@
+MainPackage=D:\source\repos\Fidibo_UWP\src\Fidibo_UWP\bin\x86\Debug\Fidibo_UWP_1.0.0.0_x86_Debug.appx
+SymbolPackage=D:\source\repos\Fidibo_UWP\src\Fidibo_UWP\obj\x86\Debug\Symbols\Fidibo_UWP_1.0.0.0_x86_Debug.appxsym
+ResourcePack=D:\source\repos\Fidibo_UWP\src\Fidibo_UWP\bin\x86\Debug\Fidibo_UWP_1.0.0.0_scale-100.appx
+ResourcePack=D:\source\repos\Fidibo_UWP\src\Fidibo_UWP\bin\x86\Debug\Fidibo_UWP_1.0.0.0_scale-125.appx
+ResourcePack=D:\source\repos\Fidibo_UWP\src\Fidibo_UWP\bin\x86\Debug\Fidibo_UWP_1.0.0.0_scale-150.appx
+ResourcePack=D:\source\repos\Fidibo_UWP\src\Fidibo_UWP\bin\x86\Debug\Fidibo_UWP_1.0.0.0_scale-400.appx

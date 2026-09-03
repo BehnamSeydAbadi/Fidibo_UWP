@@ -22,7 +22,7 @@ internal static class OfflineAudioChecks
 
     public static int Main(string[] args)
     {
-        try { RunAsync(args[0], args[1]).GetAwaiter().GetResult(); return 0; }
+        try { RunAsync(args[0], args[1], args[2]).GetAwaiter().GetResult(); return 0; }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
 
@@ -47,7 +47,7 @@ internal static class OfflineAudioChecks
         throw new Exception("Native playback did not reach the expected state.");
     }
 
-    private static async Task RunAsync(string samplePath, string workPath)
+    private static async Task RunAsync(string samplePath, string workPath, string coverPath)
     {
         var folder = await StorageFolder.GetFolderFromPathAsync(workPath);
         var store = new OfflineAudioStore(folder);
@@ -128,16 +128,20 @@ internal static class OfflineAudioChecks
         OfflineAudioService.Current.Files[Episode1] = audio;
         var handler = new RejectNetworkHandler();
         var progress = new PlaybackProgressStore();
+        PreparedPlayback lastPlayed = null;
         progress.Save(new PlaybackProgressRecord { ContentUuid = BookId, EpisodeUuid = Episode1, PositionSeconds = 75 });
         using (var api = new FidiboApiClient(new HttpClient(handler)))
         {
-            using (var player = new FidiboPlayerService(api, progress, new MediaPlayer { Volume = 0 }))
+            using (var player = new FidiboPlayerService(api, progress, new MediaPlayer { Volume = 0 }, played => lastPlayed = played))
             {
                 await player.PlayAudiobookAsync(BookId);
                 await Until(() => player.IsPlaying && player.Position.TotalSeconds >= 75);
                 Check(handler.Requests == 0, "Offline book start uses no receive, playlist or stream requests");
                 Check(player.Chapters.Count == 2 && player.HasActiveItem, "Local source exposes cached chapters and an active player");
+                await Until(() => lastPlayed != null);
+                Check(lastPlayed.ContentUuid == BookId && lastPlayed.Title == book.Title, "Actual playback supplies audiobook metadata to the live tile");
                 await ExpectFailure(() => player.PlayBookChapterAsync(BookId, Episode2), "Missing offline chapter reports a useful error");
+                Check(lastPlayed.EpisodeUuid == Episode1, "Failed playback selection leaves the last-played tile metadata unchanged");
                 Check(player.CurrentEpisodeUuid == Episode1 && player.IsPlaying, "Failed chapter switch preserves the current audio");
                 player.Seek(TimeSpan.FromSeconds(120));
                 await Until(() => player.Position.TotalSeconds >= 120);
@@ -148,7 +152,7 @@ internal static class OfflineAudioChecks
                 Check(player.Position.TotalSeconds >= 120, "Same-chapter resume keeps the listening position");
                 player.Stop();
             }
-            using (var restarted = new FidiboPlayerService(api, progress, new MediaPlayer { Volume = 0 }))
+            using (var restarted = new FidiboPlayerService(api, progress, new MediaPlayer { Volume = 0 }, played => lastPlayed = played))
             {
                 await restarted.PlayAudiobookAsync(BookId);
                 await Until(() => restarted.IsPlaying && restarted.Position.TotalSeconds >= 120);
@@ -164,7 +168,48 @@ internal static class OfflineAudioChecks
         await store.DeleteChapterAsync(BookId, Episode1);
         Check(await store.FindAsync(BookId, Episode1) == null, "Deleting a download removes its local file");
         Check(progress.Load(BookId) != null, "Deleting audio does not delete listening progress");
+        await CheckTileAsync(folder, coverPath);
         Console.WriteLine(_checks + " checks passed.");
+    }
+
+    private static async Task CheckTileAsync(StorageFolder folder, string coverPath)
+    {
+        var tileFolder = await folder.CreateFolderAsync("Tile");
+        Windows.Data.Xml.Dom.XmlDocument published = null;
+        var service = new AudiobookTileService(() => Task.FromResult(tileFolder), xml => published = xml, () => published = null);
+        var book = new PreparedPlayback { AccountKey = "test", ContentUuid = BookId, Title = "کتاب & <صوتی>",
+            CoverFile = await StorageFile.GetFileFromPathAsync(coverPath) };
+        await service.UpdateAsync(book);
+        Check(published.GetElementsByTagName("binding").Count == 4 && published.GetElementsByTagName("text")[0].InnerText == book.Title,
+            "Tile supports all sizes and preserves Persian/XML-special title characters");
+        var imageUri = ((Windows.Data.Xml.Dom.XmlElement)published.GetElementsByTagName("image")[0]).GetAttribute("src");
+        var image = await tileFolder.GetFileAsync(imageUri.Substring(imageUri.LastIndexOf('/') + 1));
+        Check(imageUri.StartsWith("ms-appdata:///local/Tile/") && (await image.GetBasicPropertiesAsync()).Size < 200 * 1024,
+            "Tile cover is a small local image available without a network");
+        var restarted = new AudiobookTileService(() => Task.FromResult(tileFolder), xml => published = xml, () => published = null);
+        book.CoverFile = null;
+        await restarted.UpdateAsync(book);
+        Check(published.GetElementsByTagName("image").Count == 4, "A recreated tile service reuses the cached cover offline");
+        await restarted.UpdateAsync(new PreparedPlayback { AccountKey = "other-account", ContentUuid = BookId, Title = "Other account" });
+        Check(published.GetElementsByTagName("image").Count == 0 && published.GetElementsByTagName("text")[0].InnerText == "Other account",
+            "Missing artwork shows the new title without another account's cover");
+
+        var delayedFolder = new TaskCompletionSource<StorageFolder>();
+        var racing = new AudiobookTileService(() => delayedFolder.Task, xml => published = xml, () => published = null);
+        var older = racing.UpdateAsync(new PreparedPlayback { ContentUuid = BookId, Title = "Older", CoverFile = await StorageFile.GetFileFromPathAsync(coverPath) });
+        var newer = racing.UpdateAsync(new PreparedPlayback { ContentUuid = Episode2, Title = "Newer" });
+        delayedFolder.SetResult(tileFolder);
+        await Task.WhenAll(older, newer);
+        Check(published.GetElementsByTagName("text")[0].InnerText == "Newer", "Late cover work cannot replace the latest audiobook tile");
+        await racing.ClearAsync();
+        Check(published == null && (await tileFolder.GetFilesAsync()).Count == 0, "Logout clears the live notification and cached covers");
+        var logoutFolder = new TaskCompletionSource<StorageFolder>();
+        var loggingOut = new AudiobookTileService(() => logoutFolder.Task, xml => published = xml, () => published = null);
+        var pending = loggingOut.UpdateAsync(book);
+        var clearing = loggingOut.ClearAsync();
+        logoutFolder.SetResult(tileFolder);
+        await Task.WhenAll(pending, clearing);
+        Check(published == null, "An in-flight tile update cannot restore a tile after logout");
     }
 
     private sealed class RejectNetworkHandler : HttpMessageHandler

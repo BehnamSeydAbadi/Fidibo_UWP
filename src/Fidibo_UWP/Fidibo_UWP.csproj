@@ -161,6 +161,7 @@
     <Compile Include="Services\Player\OfflineAudioStore.cs" />
     <Compile Include="Services\Player\Mp3FileValidator.cs" />
     <Compile Include="Services\Player\OfflineAudioService.cs" />
+    <Compile Include="Services\Player\AudiobookTileService.cs" />
     <Compile Include="Views\Library\LibraryPage.Offline.cs" />
     <Compile Include="Models\Playback\PlaybackProgressRecord.cs" />
     <Compile Include="Services\Api\FidiboEndpoints.cs" />

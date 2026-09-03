@@ -21,7 +21,15 @@ Failures display a fixed stage (`request-download`, `create-file`, `transfer`, `
 
 The diagnostic code appears on its own selectable, left-to-right line above the error text, with text trimming disabled. Completion now distinguishes `read-response`, `check-response`, and `read-progress`; a rejected HTTP response reports `http-` followed by its numeric status. These changes make a device failure identifiable without exposing the signed download link.
 
-## Automated Windows integration checks
+## Last-played audiobook live tile
+
+The primary Start tile updates when the native player enters Playing, for both streamed and downloaded chapters. Medium, wide and large tiles show the audiobook title over its cover; small tiles show the cover alone. If artwork is unavailable, the title is shown without an unrelated cover. Stopping playback keeps the last-played tile, while logout clears it.
+
+Artwork is resized to a JPEG no larger than 310 pixels on its longest side and 200 KB, in `LocalFolder/Tile`. Tile XML references only these local images. Previously cached artwork can be reused after restarting offline; offline playback never fetches cover images. Updates are serialized and superseded cover requests are cancelled. No notification queue, expiry, push service or scheduled background task is needed for this last-played snapshot.
+
+To check on Windows 10 Mobile: deploy the ARM app, pin Fidibo to Start, use a medium or wide tile and enable Live Tile if it was turned off. Play a book, return to Start, switch to another book, then test again offline and after closing the app. Verify that logout restores the static app tile.
+
+## Running the checks
 
 Run in PowerShell on Windows with the existing VS2017 tools and Windows SDK 10.0.15063:
 
@@ -37,7 +45,7 @@ The checks cover file size/frame validation, rejection of tag-only and truncated
 
 A chapter selected from the signed-in Fidibo library returned `audio/mpeg`, HTTP 200 and 43,286,020 bytes. A 4,096-byte range request returned HTTP 206 with the expected Content-Range. Its signed URL declared a 24-hour lifetime; waiting for actual expiry was not tested. The completed file opened through `MediaSource.CreateFromStorageFile` with a duration of approximately 2,704.59 seconds and played after a seek to 120 seconds. This test used a file source; system network settings were not changed.
 
-Debug ARM builds and 36 Windows integration checks passed after the short-path change. No credentials, signed URLs or audiobook files are included in this repository.
+Debug ARM and x86 builds and 45 Windows integration checks passed after the live-tile change. The tile checks use real image decoding, storage and XML generation, with a substituted notification publisher. They cover playback metadata, escaped Persian titles, image resizing/cache reuse, missing artwork, competing updates and logout during an update. Actual Start-screen rendering still requires the phone. No credentials, signed URLs or audiobook files are included in this repository.
 
 A Windows 10 Mobile user reported failure after download progress reached 100%, then supplied `transfer: 0x800700CE`. Microsoft defines its Win32 code 206 as `ERROR_FILENAME_EXCED_RANGE` (filename or extension too long). Short staging paths now address the deeply nested transfer destination; successful completion on the phone remains to be verified. The earlier removal of the music-properties gate did not resolve the reported transfer error. The harness tests the production store, staging-name persistence, cleanup, movement and recovery eligibility, but substitutes the transfer service; it does not verify actual background-transfer reattachment or finalization retries on Mobile.
 

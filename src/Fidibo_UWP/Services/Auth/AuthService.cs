@@ -153,6 +153,7 @@ namespace Fidibo_UWP.Services.Auth
             try
             {
                 Player.FidiboPlayer.Current.Stop();
+                await Player.AudiobookTileService.Current.ClearAsync();
                 await Player.OfflineAudioService.Current.ClearAccountAsync();
                 if (IsLoggedIn)
                 {

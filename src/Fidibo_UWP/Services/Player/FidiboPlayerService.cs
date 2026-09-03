@@ -26,6 +26,7 @@ namespace Fidibo_UWP.Services.Player
         private readonly IFidiboApiClient _api;
         private readonly PlaybackProgressStore _progressStore;
         private readonly MediaPlayer _mediaPlayer;
+        private readonly Action<PreparedPlayback> _onPlayed;
         private readonly object _sync = new object();
         private readonly Timer _progressTimer;
 
@@ -41,7 +42,8 @@ namespace Fidibo_UWP.Services.Player
         {
         }
 
-        public FidiboPlayerService(IFidiboApiClient api, PlaybackProgressStore progressStore, MediaPlayer mediaPlayer = null)
+        public FidiboPlayerService(IFidiboApiClient api, PlaybackProgressStore progressStore, MediaPlayer mediaPlayer = null,
+            Action<PreparedPlayback> onPlayed = null)
         {
             if (api == null)
             {
@@ -56,6 +58,7 @@ namespace Fidibo_UWP.Services.Player
             _api = api;
             _progressStore = progressStore;
             _mediaPlayer = mediaPlayer ?? new MediaPlayer();
+            _onPlayed = onPlayed ?? (book => { var update = AudiobookTileService.Current.UpdateAsync(book); });
             _mediaPlayer.AutoPlay = false;
             _mediaPlayer.AudioCategory = MediaPlayerAudioCategory.Media;
             _mediaPlayer.CommandManager.IsEnabled = true;
@@ -820,6 +823,10 @@ namespace Fidibo_UWP.Services.Player
             if (IsPlaying)
             {
                 StartProgressTimer();
+                lock (_sync)
+                {
+                    if (_current != null && IsPlaying) _onPlayed(_current);
+                }
             }
             else
             {

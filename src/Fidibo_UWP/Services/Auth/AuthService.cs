@@ -152,6 +152,8 @@ namespace Fidibo_UWP.Services.Auth
         {
             try
             {
+                Player.FidiboPlayer.Current.Stop();
+                await Player.OfflineAudioService.Current.ClearAccountAsync();
                 if (IsLoggedIn)
                 {
                     await _api.LogoutAsync(cancellationToken).ConfigureAwait(true);

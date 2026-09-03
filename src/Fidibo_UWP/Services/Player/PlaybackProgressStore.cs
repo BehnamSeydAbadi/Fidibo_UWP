@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using Fidibo_UWP.Models.Playback;
 using Windows.Storage;
@@ -38,7 +38,7 @@ namespace Fidibo_UWP.Services.Player
             }
 
             var container = _root.CreateContainer(
-                NormalizeKey(record.ContentUuid),
+                NormalizeKey(record.ContentUuid, record.AccountKey),
                 ApplicationDataCreateDisposition.Always);
 
             container.Values[KeyEpisodeUuid] = record.EpisodeUuid ?? string.Empty;
@@ -127,9 +127,15 @@ namespace Fidibo_UWP.Services.Player
             }
         }
 
-        private static string NormalizeKey(string contentUuid)
+        private static string NormalizeKey(string contentUuid, string accountKey = null)
         {
-            return contentUuid.Replace("-", string.Empty).ToLowerInvariant();
+            if (string.IsNullOrEmpty(accountKey))
+            {
+                var session = Auth.AuthService.Current.CurrentSession;
+                accountKey = OfflineAudioStore.AccountKey(session == null ? null : session.UserUuid);
+            }
+            return accountKey
+                + "_" + contentUuid.Replace("-", string.Empty).ToLowerInvariant();
         }
 
         private static void Log(string message)

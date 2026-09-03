@@ -157,6 +157,11 @@
     <Compile Include="Models\Playback\AudiobookPlaylistResult.cs" />
     <Compile Include="Models\Playback\AudiobookStreamResult.cs" />
     <Compile Include="Models\Playback\PreparedPlayback.cs" />
+    <Compile Include="Models\Playback\OfflineAudiobook.cs" />
+    <Compile Include="Services\Player\OfflineAudioStore.cs" />
+    <Compile Include="Services\Player\Mp3FileValidator.cs" />
+    <Compile Include="Services\Player\OfflineAudioService.cs" />
+    <Compile Include="Views\Library\LibraryPage.Offline.cs" />
     <Compile Include="Models\Playback\PlaybackProgressRecord.cs" />
     <Compile Include="Services\Api\FidiboEndpoints.cs" />
     <Compile Include="Services\Api\FidiboApiException.cs" />

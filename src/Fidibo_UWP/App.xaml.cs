@@ -61,12 +61,13 @@ namespace Fidibo_UWP
             throw new Exception("Failed to load Page " + e.SourcePageType.FullName);
         }
 
-        private void OnSuspending(object sender, SuspendingEventArgs e)
+        private async void OnSuspending(object sender, SuspendingEventArgs e)
         {
             var deferral = e.SuspendingOperation.GetDeferral();
             try
             {
                 Services.Player.FidiboPlayer.Current.SaveProgress();
+                await Services.Player.OfflineAudioService.Current.FlushAsync();
             }
             catch
             {

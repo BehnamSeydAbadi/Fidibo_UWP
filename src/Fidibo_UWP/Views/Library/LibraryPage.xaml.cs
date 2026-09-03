@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -139,15 +140,23 @@ namespace Fidibo_UWP.Views.Library
                 return;
             }
 
-            if (_allBooks.Count == 0)
+            try
             {
-                await LoadFirstPageAsync();
+                await OfflineAudioService.Current.InitializeAsync();
+                OfflineAudioService.Current.Changed -= Offline_Changed;
+                OfflineAudioService.Current.Changed += Offline_Changed;
+                MergeOfflineBooks();
+                ApplySearchFilter();
+                if (!OfflineAudioService.IsOnline) StatusText.Text = "آفلاین — فصل‌های دانلودشده قابل پخش‌اند";
             }
+            catch (Exception ex) { ShowMessage(ex.Message); }
+            if (OfflineAudioService.IsOnline) await LoadFirstPageAsync();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
             FidiboPlayer.Current.PlaybackStateChanged -= Player_PlaybackStateChanged;
+            OfflineAudioService.Current.Changed -= Offline_Changed;
             StopProgressTimer();
             base.OnNavigatedFrom(e);
         }
@@ -393,6 +402,8 @@ namespace Fidibo_UWP.Views.Library
             catch (Exception ex)
             {
                 ShowMessage("خطا در پخش: " + ex.Message);
+                if (!OfflineAudioService.IsOnline)
+                    await ShowBookChaptersAsync(item.Uuid, item.Title, item.CoverUrl);
             }
             finally
             {
@@ -413,20 +424,20 @@ namespace Fidibo_UWP.Views.Library
 
             try
             {
-                await FidiboPlayer.Current.PlayChapterAsync(episodeUuid);
+                await FidiboPlayer.Current.PlayBookChapterAsync(_sheetBook.ContentUuid, episodeUuid);
                 CloseChapterModal();
                 UpdateNowPlayingBar();
                 StatusText.Text = "فصل: " + (FidiboPlayer.Current.CurrentEpisodeTitle ?? episodeUuid);
             }
             catch (FidiboApiException ex)
             {
-                ShowMessage(string.IsNullOrWhiteSpace(ex.Message)
+                ShowDownloadError(episodeUuid, string.IsNullOrWhiteSpace(ex.Message)
                     ? "تعویض فصل ناموفق بود."
                     : ex.Message);
             }
             catch (Exception ex)
             {
-                ShowMessage("خطا در پخش فصل: " + ex.Message);
+                ShowDownloadError(episodeUuid, "خطا در پخش فصل: " + ex.Message);
             }
             finally
             {
@@ -435,23 +446,10 @@ namespace Fidibo_UWP.Views.Library
             }
         }
 
-        private void OpenChapterModal()
+        private async void OpenChapterModal()
         {
             var player = FidiboPlayer.Current;
-            if (!player.HasActiveItem)
-            {
-                return;
-            }
-
-            if (player.Chapters == null || player.Chapters.Count == 0)
-            {
-                ShowMessage("فهرست فصل‌ها در دسترس نیست.");
-                return;
-            }
-
-            RefreshChapterModalHeader();
-            BuildChapterList();
-            ChapterModalOverlay.Visibility = Visibility.Visible;
+            await ShowBookChaptersAsync(player.CurrentContentUuid, player.CurrentTitle, player.CurrentCoverUrl);
         }
 
         private void CloseChapterModal()
@@ -462,12 +460,14 @@ namespace Fidibo_UWP.Views.Library
         private void RefreshChapterModalHeader()
         {
             var player = FidiboPlayer.Current;
-            ChapterModalBookTitle.Text = player.CurrentTitle ?? "کتاب صوتی";
-            ChapterModalCurrentChapter.Text = string.IsNullOrWhiteSpace(player.CurrentEpisodeTitle)
+            ChapterModalBookTitle.Text = _sheetBook == null ? player.CurrentTitle : _sheetBook.Title;
+            ChapterModalCurrentChapter.Text = _sheetBook != null && _sheetBook.ContentUuid != player.CurrentContentUuid
+                ? "برای دانلود یا پخش، فصل را انتخاب کنید"
+                : string.IsNullOrWhiteSpace(player.CurrentEpisodeTitle)
                 ? "—"
                 : player.CurrentEpisodeTitle;
 
-            SetCoverImage(ChapterModalCover, player.CurrentCoverUrl);
+            SetCoverImage(ChapterModalCover, _sheetBook == null ? player.CurrentCoverUrl : (_sheetBook.CoverPath ?? _sheetBook.CoverUrl));
         }
 
         private void BuildChapterList()
@@ -475,7 +475,7 @@ namespace Fidibo_UWP.Views.Library
             var player = FidiboPlayer.Current;
             _chapters.Clear();
 
-            foreach (var episode in player.Chapters)
+            foreach (var episode in _sheetBook == null ? player.Chapters : _sheetBook.Chapters)
             {
                 if (episode == null || string.IsNullOrWhiteSpace(episode.EpisodeUuid))
                 {
@@ -484,10 +484,11 @@ namespace Fidibo_UWP.Views.Library
 
                 _chapters.Add(ChapterItemView.FromEpisode(
                     episode,
-                    player.CurrentEpisodeUuid,
+                    _sheetBook != null && _sheetBook.ContentUuid != player.CurrentContentUuid ? null : player.CurrentEpisodeUuid,
                     ChapterRowCurrentBrush,
                     ChapterRowNormalBrush));
             }
+            UpdateDownloadRows();
         }
 
         private void UpdateNowPlayingBar()
@@ -497,7 +498,6 @@ namespace Fidibo_UWP.Views.Library
             {
                 NowPlayingBar.Visibility = Visibility.Collapsed;
                 StopProgressTimer();
-                CloseChapterModal();
                 return;
             }
 
@@ -594,7 +594,7 @@ namespace Fidibo_UWP.Views.Library
 
             try
             {
-                image.Source = new BitmapImage(new Uri(coverUrl));
+                image.Source = CreateCover(coverUrl);
             }
             catch
             {
@@ -633,6 +633,8 @@ namespace Fidibo_UWP.Views.Library
             _hasMore = true;
             _allBooks.Clear();
             _books.Clear();
+            MergeOfflineBooks();
+            ApplySearchFilter();
             if (SearchBox != null)
             {
                 SearchBox.Text = string.Empty;
@@ -643,6 +645,12 @@ namespace Fidibo_UWP.Views.Library
 
         private async Task LoadNextPageAsync()
         {
+            if (!OfflineAudioService.IsOnline)
+            {
+                StatusText.Text = "آفلاین — کتاب‌های ذخیره‌شده نمایش داده می‌شوند";
+                LoadMoreButton.Visibility = Visibility.Collapsed;
+                return;
+            }
             if (_isLoading || !_hasMore)
             {
                 return;
@@ -666,6 +674,7 @@ namespace Fidibo_UWP.Views.Library
                 {
                     foreach (var book in page.Items)
                     {
+                        _allBooks.RemoveAll(x => x.Uuid == book.Uuid);
                         _allBooks.Add(LibraryBookItemView.FromModel(book));
                     }
 
@@ -681,6 +690,7 @@ namespace Fidibo_UWP.Views.Library
                     _hasMore = false;
                 }
 
+                MergeOfflineBooks();
                 ApplySearchFilter();
 
                 StatusText.Text = _total > 0
@@ -716,9 +726,14 @@ namespace Fidibo_UWP.Views.Library
             var query = SearchBox != null ? (SearchBox.Text ?? string.Empty).Trim() : string.Empty;
 
             IEnumerable<LibraryBookItemView> filtered = _allBooks;
+            if (DownloadedOnly != null && DownloadedOnly.IsChecked == true)
+                filtered = filtered.Where(x => {
+                    var saved = OfflineAudioService.Current.FindBook(x.Uuid);
+                    return saved != null && saved.Downloads.Any(d => d.State == ChapterDownloadState.Downloaded);
+                });
             if (!string.IsNullOrEmpty(query))
             {
-                filtered = _allBooks.Where(book =>
+                filtered = filtered.Where(book =>
                     book != null
                     && !string.IsNullOrWhiteSpace(book.Title)
                     && book.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
@@ -766,8 +781,85 @@ namespace Fidibo_UWP.Views.Library
         }
     }
 
-    public sealed class ChapterItemView
+    public sealed class ChapterItemView : INotifyPropertyChanged
     {
+        private ChapterDownload _download;
+        private string _downloadError;
+        public event PropertyChangedEventHandler PropertyChanged;
+        public void UpdateDownload(ChapterDownload download)
+        {
+            _download = download;
+            var handler = PropertyChanged;
+            if (handler != null) handler(this, new PropertyChangedEventArgs(string.Empty));
+        }
+        public void SetDownloadError(string message)
+        {
+            _downloadError = message;
+            UpdateDownload(_download);
+        }
+        private ChapterDownloadState DownloadState { get { return _download == null ? ChapterDownloadState.NotDownloaded : _download.State; } }
+        public string DownloadDiagnostic
+        {
+            get
+            {
+                return DownloadState == ChapterDownloadState.Failed && !string.IsNullOrEmpty(_download.ErrorCode)
+                    ? _download.FailureStage + ": " + _download.ErrorCode : null;
+            }
+        }
+        public Visibility DownloadDiagnosticVisibility
+        {
+            get { return string.IsNullOrEmpty(DownloadDiagnostic) ? Visibility.Collapsed : Visibility.Visible; }
+        }
+        public string DownloadText
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(_downloadError)) return _downloadError;
+                switch (DownloadState)
+                {
+                    case ChapterDownloadState.Queued: return "در صف دانلود";
+                    case ChapterDownloadState.Paused: return "دانلود متوقف شده";
+                    case ChapterDownloadState.WaitingForNetwork: return "منتظر اتصال بدون محدودیت";
+                    case ChapterDownloadState.Validating: return "بررسی فایل";
+                    case ChapterDownloadState.Downloaded: return "دانلودشده · " + Megabytes(_download.TotalBytes);
+                    case ChapterDownloadState.Failed: return _download.Error ?? "دانلود ناموفق؛ تلاش دوباره";
+                    case ChapterDownloadState.Downloading:
+                        return _download.TotalBytes > 0 ? "دانلود " + DownloadPercent.ToString("0") + "٪" : "دانلود " + Megabytes(_download.BytesReceived);
+                    default: return "دانلود نشده";
+                }
+            }
+        }
+        private static string Megabytes(ulong bytes) { return (bytes / 1048576d).ToString("0.0") + " MB"; }
+        public double DownloadPercent { get { return _download == null || _download.TotalBytes == 0 ? 0 : Math.Min(100, 100d * _download.BytesReceived / _download.TotalBytes); } }
+        public bool DownloadIndeterminate { get { return _download == null || _download.TotalBytes == 0; } }
+        public Visibility DownloadProgressVisibility { get { return DownloadState == ChapterDownloadState.Downloading ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility CancelDownloadVisibility
+        {
+            get { return DownloadState == ChapterDownloadState.Queued || DownloadState == ChapterDownloadState.Downloading ||
+                DownloadState == ChapterDownloadState.Paused || DownloadState == ChapterDownloadState.WaitingForNetwork ? Visibility.Visible : Visibility.Collapsed; }
+        }
+        public bool DownloadActionEnabled { get { return DownloadState != ChapterDownloadState.Validating && DownloadState != ChapterDownloadState.Queued; } }
+        public string DownloadActionGlyph
+        {
+            get
+            {
+                if (DownloadState == ChapterDownloadState.Downloaded) return "\uE74D";
+                if (DownloadState == ChapterDownloadState.Downloading || DownloadState == ChapterDownloadState.WaitingForNetwork) return "\uE769";
+                if (DownloadState == ChapterDownloadState.Paused) return "\uE768";
+                return "\uE896";
+            }
+        }
+        public string DownloadActionLabel
+        {
+            get
+            {
+                if (DownloadState == ChapterDownloadState.Downloaded) return "حذف دانلود";
+                if (DownloadState == ChapterDownloadState.Downloading || DownloadState == ChapterDownloadState.WaitingForNetwork) return "توقف دانلود";
+                if (DownloadState == ChapterDownloadState.Paused) return "ادامه دانلود";
+                return "دانلود / تلاش دوباره";
+            }
+        }
+
         public string EpisodeUuid { get; set; }
 
         public string Title { get; set; }
@@ -864,7 +956,7 @@ namespace Fidibo_UWP.Views.Library
 
                 try
                 {
-                    return new BitmapImage(new Uri(CoverUrl));
+                    return LibraryPage.CreateCover(CoverUrl);
                 }
                 catch
                 {

@@ -9,6 +9,8 @@ namespace Fidibo_UWP.Models.Playback
     {
         public string ContentUuid { get; set; }
 
+        public string AccountKey { get; set; }
+
         public string EpisodeUuid { get; set; }
 
         public string Title { get; set; }
@@ -18,6 +20,10 @@ namespace Fidibo_UWP.Models.Playback
         public string CoverUrl { get; set; }
 
         public string StreamUrl { get; set; }
+
+        public Windows.Storage.StorageFile LocalFile { get; set; }
+
+        public Windows.Storage.StorageFile CoverFile { get; set; }
 
         /// <summary>
         /// Chapters for the current audiobook (from playlist API).

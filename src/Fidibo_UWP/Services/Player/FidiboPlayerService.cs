@@ -1,6 +1,8 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
+using Windows.Storage;
 using System.Threading;
 using System.Threading.Tasks;
 using Fidibo_UWP.Models.Playback;
@@ -32,13 +34,14 @@ namespace Fidibo_UWP.Services.Player
         private TimeSpan? _savedPosition;
         private bool _applyInitialProgressOnOpen;
         private bool _disposed;
+        private int _requestVersion;
 
         public FidiboPlayerService()
             : this(FidiboApi.Client, new PlaybackProgressStore())
         {
         }
 
-        public FidiboPlayerService(IFidiboApiClient api, PlaybackProgressStore progressStore)
+        public FidiboPlayerService(IFidiboApiClient api, PlaybackProgressStore progressStore, MediaPlayer mediaPlayer = null)
         {
             if (api == null)
             {
@@ -52,7 +55,7 @@ namespace Fidibo_UWP.Services.Player
 
             _api = api;
             _progressStore = progressStore;
-            _mediaPlayer = new MediaPlayer();
+            _mediaPlayer = mediaPlayer ?? new MediaPlayer();
             _mediaPlayer.AutoPlay = false;
             _mediaPlayer.AudioCategory = MediaPlayerAudioCategory.Media;
             _mediaPlayer.CommandManager.IsEnabled = true;
@@ -93,7 +96,7 @@ namespace Fidibo_UWP.Services.Player
 
         public bool HasActiveItem
         {
-            get { return _current != null && !string.IsNullOrWhiteSpace(_current.StreamUrl); }
+            get { return _current != null && (_current.LocalFile != null || !string.IsNullOrWhiteSpace(_current.StreamUrl)); }
         }
 
         public string CurrentContentUuid
@@ -177,6 +180,7 @@ namespace Fidibo_UWP.Services.Player
         {
             ThrowIfDisposed();
             EnsureNotEmpty(contentUuid, nameof(contentUuid));
+            var version = ++_requestVersion;
 
             if (IsSameAudiobookAlreadyLoaded(contentUuid))
             {
@@ -190,6 +194,8 @@ namespace Fidibo_UWP.Services.Player
             var prepared = await PreparePlaybackAsync(contentUuid, title, coverUrl, cancellationToken)
                 .ConfigureAwait(true);
 
+            cancellationToken.ThrowIfCancellationRequested();
+            if (version != _requestVersion) return;
             StartNativePlayback(prepared);
         }
 
@@ -197,71 +203,56 @@ namespace Fidibo_UWP.Services.Player
             string episodeUuid,
             CancellationToken cancellationToken = default(CancellationToken))
         {
+            if (!HasActiveItem) throw new InvalidOperationException("ابتدا یک کتاب انتخاب کنید.");
+            await PlayBookChapterAsync(CurrentContentUuid, episodeUuid, cancellationToken);
+        }
+
+        public async Task PlayBookChapterAsync(string contentUuid, string episodeUuid,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
             ThrowIfDisposed();
+            EnsureNotEmpty(contentUuid, nameof(contentUuid));
             EnsureNotEmpty(episodeUuid, nameof(episodeUuid));
-
-            if (!HasActiveItem || string.IsNullOrWhiteSpace(CurrentContentUuid))
+            var version = ++_requestVersion;
+            if (CurrentContentUuid == contentUuid && CurrentEpisodeUuid == episodeUuid && _mediaPlayer.Source != null)
             {
-                throw new FidiboApiException("No audiobook is currently loaded.");
-            }
-
-            if (string.Equals(CurrentEpisodeUuid, episodeUuid, StringComparison.OrdinalIgnoreCase)
-                && _mediaPlayer.Source != null)
-            {
-                Log("Same chapter already loaded. Resuming from current position.");
                 Resume();
                 return;
             }
-
-            var chapter = FindChapter(episodeUuid);
-            if (chapter == null)
+            var offline = OfflineAudioService.Current;
+            var book = await offline.GetBookAsync(contentUuid, cancellationToken: cancellationToken);
+            var chapter = book.Chapters.FirstOrDefault(x => x.EpisodeUuid == episodeUuid);
+            if (chapter == null) throw new InvalidOperationException("فصل پیدا نشد.");
+            var local = await offline.GetLocalFileAsync(contentUuid, episodeUuid);
+            string streamUrl = null;
+            if (local == null)
             {
-                throw new FidiboApiException("Chapter was not found in the current playlist.");
+                if (!OfflineAudioService.IsOnline) throw new InvalidOperationException("این فصل دانلود نشده است. یک فصل دانلودشده را انتخاب کنید.");
+                var receive = await _api.ReceiveContentAsync(contentUuid, false, cancellationToken);
+                if (receive == null || !receive.AllowsPlayback) throw new InvalidOperationException("دسترسی به این کتاب تأیید نشد.");
+                var stream = await _api.GetAudiobookStreamAsync(contentUuid, episodeUuid, cancellationToken);
+                if (stream == null || string.IsNullOrWhiteSpace(stream.StreamLink)) throw new FidiboApiException("Stream response did not include stream_link.");
+                streamUrl = stream.StreamLink;
             }
-
-            Log("Switching chapter to episodeUuid=" + episodeUuid);
-
-            CaptureCurrentPosition();
-            PersistProgress();
-            StopProgressTimer();
-
-            var contentUuid = CurrentContentUuid;
-            var bookTitle = CurrentTitle;
-            var coverUrl = CurrentCoverUrl;
-            var chaptersSnapshot = new List<AudiobookPlaylistEpisode>(Chapters);
-
-            Log("GET stream for chapter content=" + contentUuid + ", episode=" + episodeUuid);
-            var stream = await _api
-                .GetAudiobookStreamAsync(contentUuid, episodeUuid, cancellationToken)
-                .ConfigureAwait(true);
-
-            if (stream == null || string.IsNullOrWhiteSpace(stream.StreamLink))
-            {
-                throw new FidiboApiException("Stream response did not include stream_link.");
-            }
-
             var prepared = new PreparedPlayback
             {
-                ContentUuid = contentUuid,
-                EpisodeUuid = episodeUuid,
-                Title = bookTitle,
-                EpisodeTitle = chapter.DisplayTitle,
-                CoverUrl = coverUrl,
-                StreamUrl = stream.StreamLink,
-                Chapters = chaptersSnapshot,
-                InitialProgressSeconds = 0
+                ContentUuid = contentUuid, EpisodeUuid = episodeUuid,
+                Title = book.Title, EpisodeTitle = chapter.DisplayTitle,
+                CoverUrl = book.CoverPath ?? (local == null ? book.CoverUrl : null),
+                CoverFile = await TryGetCoverAsync(book.CoverPath),
+                LocalFile = local, StreamUrl = streamUrl,
+                Chapters = book.Chapters, InitialProgressSeconds = 0
             };
-
-            _progressStore.Save(new PlaybackProgressRecord
-            {
-                ContentUuid = contentUuid,
-                EpisodeUuid = episodeUuid,
-                Title = bookTitle,
-                PositionSeconds = 0,
-                UpdatedUtcTicks = DateTime.UtcNow.Ticks
-            });
-
+            cancellationToken.ThrowIfCancellationRequested();
+            if (version != _requestVersion) return;
             StartNativePlayback(prepared);
+        }
+
+        private static async Task<StorageFile> TryGetCoverAsync(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            try { return await StorageFile.GetFileFromPathAsync(path); }
+            catch { return null; }
         }
 
         public void Pause()
@@ -302,6 +293,7 @@ namespace Fidibo_UWP.Services.Player
         public void Stop()
         {
             ThrowIfDisposed();
+            ++_requestVersion;
             Log("Stop (persisting position before clearing media source)");
 
             CaptureCurrentPosition();
@@ -379,6 +371,7 @@ namespace Fidibo_UWP.Services.Player
             SaveProgress();
             StopProgressTimer();
 
+            ++_requestVersion;
             _disposed = true;
             _mediaPlayer.MediaFailed -= MediaPlayer_MediaFailed;
             _mediaPlayer.MediaOpened -= MediaPlayer_MediaOpened;
@@ -402,6 +395,31 @@ namespace Fidibo_UWP.Services.Player
             CancellationToken cancellationToken)
         {
             var localProgress = _progressStore.Load(contentUuid);
+            var offline = OfflineAudioService.Current;
+            var offlineReady = false;
+            try { await offline.InitializeAsync(); offlineReady = true; }
+            catch when (OfflineAudioService.IsOnline) { Log("Offline catalog unavailable; continuing online playback."); }
+            var cachedBook = offlineReady ? offline.FindBook(contentUuid) : null;
+            if (cachedBook != null && cachedBook.Chapters.Count > 0)
+            {
+                var cachedPlaylist = new AudiobookPlaylistResult { Episodes = cachedBook.Chapters };
+                var cachedChapter = SelectEpisode(cachedPlaylist, localProgress);
+                var local = await offline.GetLocalFileAsync(contentUuid, cachedChapter.EpisodeUuid);
+                if (local != null)
+                {
+                    return new PreparedPlayback
+                    {
+                        ContentUuid = contentUuid, EpisodeUuid = cachedChapter.EpisodeUuid,
+                        Title = cachedBook.Title, EpisodeTitle = cachedChapter.DisplayTitle,
+                        CoverUrl = cachedBook.CoverPath, CoverFile = await TryGetCoverAsync(cachedBook.CoverPath),
+                        LocalFile = local, Chapters = cachedBook.Chapters,
+                        InitialProgressSeconds = ResolveInitialProgress(cachedPlaylist, cachedChapter, localProgress)
+                    };
+                }
+            }
+            if (!OfflineAudioService.IsOnline)
+                throw new InvalidOperationException("فصل آخر دانلود نشده است. از فهرست فصل‌ها یک فصل دانلودشده را انتخاب کنید.");
+
             if (localProgress != null)
             {
                 Log("Local progress found: episode=" + localProgress.EpisodeUuid
@@ -444,6 +462,11 @@ namespace Fidibo_UWP.Services.Player
                 throw new FidiboApiException("Playlist is empty for this audiobook.");
             }
 
+            if (offlineReady)
+            {
+                try { await offline.RememberAsync(contentUuid, title, coverUrl, playlist.Episodes); }
+                catch { Log("Could not cache playlist; continuing online playback."); }
+            }
             Log("Playlist episodes=" + playlist.Episodes.Count);
 
             var selected = SelectEpisode(playlist, localProgress);
@@ -489,10 +512,13 @@ namespace Fidibo_UWP.Services.Player
                 throw new ArgumentNullException(nameof(prepared));
             }
 
-            Uri streamUri;
+            CaptureCurrentPosition();
+            PersistProgress();
+            StopProgressTimer();
+            Uri streamUri = null;
             try
             {
-                streamUri = new Uri(prepared.StreamUrl);
+                if (prepared.LocalFile == null) streamUri = new Uri(prepared.StreamUrl);
             }
             catch (Exception ex)
             {
@@ -501,6 +527,9 @@ namespace Fidibo_UWP.Services.Player
 
             Log("Loading MediaPlayer source for episode " + prepared.EpisodeUuid
                 + " at " + prepared.InitialProgressSeconds.ToString("0.###") + "s");
+
+            var session = Auth.AuthService.Current.CurrentSession;
+            prepared.AccountKey = OfflineAudioStore.AccountKey(session == null ? null : session.UserUuid);
 
             lock (_sync)
             {
@@ -515,7 +544,9 @@ namespace Fidibo_UWP.Services.Player
                     : TimeSpan.Zero;
                 _applyInitialProgressOnOpen = prepared.InitialProgressSeconds > 0.5;
 
-                var source = MediaSource.CreateFromUri(streamUri);
+                var source = prepared.LocalFile != null
+                    ? MediaSource.CreateFromStorageFile(prepared.LocalFile)
+                    : MediaSource.CreateFromUri(streamUri);
                 var playbackItem = new MediaPlaybackItem(source);
                 ApplyDisplayProperties(playbackItem, prepared);
                 _mediaPlayer.Source = playbackItem;
@@ -543,7 +574,11 @@ namespace Fidibo_UWP.Services.Player
                 : prepared.EpisodeTitle;
             props.MusicProperties.AlbumTitle = "فیدیبو";
 
-            if (!string.IsNullOrWhiteSpace(prepared.CoverUrl))
+            if (prepared.CoverFile != null)
+            {
+                props.Thumbnail = RandomAccessStreamReference.CreateFromFile(prepared.CoverFile);
+            }
+            else if (prepared.LocalFile == null && !string.IsNullOrWhiteSpace(prepared.CoverUrl))
             {
                 try
                 {
@@ -619,6 +654,7 @@ namespace Fidibo_UWP.Services.Player
             _progressStore.Save(new PlaybackProgressRecord
             {
                 ContentUuid = current.ContentUuid,
+                AccountKey = current.AccountKey,
                 EpisodeUuid = current.EpisodeUuid,
                 Title = current.Title,
                 PositionSeconds = position.Value.TotalSeconds,
@@ -703,7 +739,7 @@ namespace Fidibo_UWP.Services.Player
                     localProgress.EpisodeUuid,
                     selected.EpisodeUuid,
                     StringComparison.OrdinalIgnoreCase)
-                && localProgress.PositionSeconds > 0)
+                && localProgress.PositionSeconds >= 0)
             {
                 Log("Using local progress " + localProgress.PositionSeconds.ToString("0.###")
                     + "s (API had " + apiProgress.ToString("0.###") + "s)");

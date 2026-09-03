@@ -7,6 +7,8 @@ namespace Fidibo_UWP.Models.Playback
     {
         public string ContentUuid { get; set; }
 
+        public string AccountKey { get; set; }
+
         public string EpisodeUuid { get; set; }
 
         public string Title { get; set; }

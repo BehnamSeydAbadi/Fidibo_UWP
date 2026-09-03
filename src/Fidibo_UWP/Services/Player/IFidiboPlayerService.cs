@@ -64,6 +64,9 @@ namespace Fidibo_UWP.Services.Player
             string episodeUuid,
             CancellationToken cancellationToken = default(CancellationToken));
 
+        Task PlayBookChapterAsync(string contentUuid, string episodeUuid,
+            CancellationToken cancellationToken = default(CancellationToken));
+
         void Pause();
 
         void Resume();
